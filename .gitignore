@@ -1,0 +1,8 @@
+node_modules/
+dist/
+site/
+public/sitemap-tools.xml
+public/tools/sample/
+public/tools/test/
+.DS_Store
+public/tools/og/
