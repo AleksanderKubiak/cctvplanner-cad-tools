@@ -20,7 +20,7 @@ import {
   arc, ccwTurn, bulgePolyline, ellipse, nurbs,
 } from './curves';
 import { type Box, type Drawing, type Stroke, type Fill, type Label, GLYPH_ADVANCE, emptyBox, grow, boxOfXY, boxOfLabel } from './model';
-import { singleLine, paragraphLines, wrap } from './text';
+import { CENTRAL_EUROPEAN_LETTERS, centralEuropean, singleLine, paragraphLines, wrap } from './text';
 
 // ---------------------------------------------------------------- decoding
 
@@ -572,7 +572,7 @@ export function readDxf(text: string): Drawing {
   }
 
   const reader = new Reader();
-  let version = ''; let units = 0;
+  let version = ''; let units = 0; let codePage = '';
   let model: Rec[] = [];
   for (let i = 0; i < list.length; i++) {
     if (list[i].type !== 'SECTION') continue;
@@ -584,6 +584,7 @@ export function readDxf(text: string): Drawing {
         const v = P.val[j].trim();
         if (v === '$ACADVER' && P.code[j + 1] === 1) version = P.val[j + 1].trim();
         if (v === '$INSUNITS' && P.code[j + 1] === 70) units = parseInt(P.val[j + 1], 10) || 0;
+        if (v === '$DWGCODEPAGE' && P.code[j + 1] === 3) codePage = P.val[j + 1].trim();
       }
     } else if (name === 'TABLES') {
       for (let j = i + 1; j < list.length && list[j].type !== 'ENDSEC'; j++) {
@@ -611,11 +612,11 @@ export function readDxf(text: string): Drawing {
   }
 
   const prims = reader.compile(model, false, 0);
-  return assemble(prims, reader, version, units);
+  return assemble(prims, reader, version, units, codePage);
 }
 
 /** Final lists, layers numbered in the order met, and the extent. */
-function assemble(prims: Prim[], reader: Reader, version: string, units: number): Drawing {
+function assemble(prims: Prim[], reader: Reader, version: string, units: number, codePage: string): Drawing {
   const index = new Map<string, number>();
   const layers: string[] = [];
   const idx = (name: string) => {
@@ -640,6 +641,12 @@ function assemble(prims: Prim[], reader: Reader, version: string, units: number)
         halign: p.halign, valign: p.valign, block: p.block, pitch: p.pitch,
       });
     }
+  }
+  // A drawing in a Central European language (by its code page, or by
+  // letters written correctly elsewhere in it) gets its misread letters
+  // back: survey maps often carry "Dzia³ka" for "Działka".
+  if (/1250/.test(codePage) || labels.some((l) => l.lines.some((s) => CENTRAL_EUROPEAN_LETTERS.test(s)))) {
+    for (const l of labels) l.lines = l.lines.map(centralEuropean);
   }
   const hidden = layers.filter((l) => reader.layers.get(l)?.hidden);
   const d: Drawing = { version, units, layers, hidden, strokes, fills, labels, extent: emptyBox(), truncated: reader.truncated };

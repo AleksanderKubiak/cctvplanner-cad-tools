@@ -92,3 +92,58 @@ export function wrap(lines: string[], width: number, height: number): string[] {
   }
   return out;
 }
+
+// -------------------------------------- Central European, read as Western
+
+/**
+ * Polish (or Czech, Slovak, Hungarian...) text that passed through a
+ * Western code page on its way into the file: each Windows-1250 byte shows
+ * as the Windows-1252 or Latin-1 character with the same number, and
+ * "Działka" reads "Dzia³ka". Survey offices' software does this when it
+ * labels its paragraph font as Western. `lookalike` takes such a character
+ * back to the letter its byte stands for in Windows-1250.
+ */
+const lookalike = new Map<string, string>();
+try {
+  const central = new TextDecoder('windows-1250');
+  const western = new TextDecoder('windows-1252');
+  for (let n = 128; n < 256; n++) {
+    const byte = new Uint8Array([n]);
+    const letter = central.decode(byte);
+    if (letter.toLowerCase() === letter.toUpperCase()) continue; // not a letter
+    for (const shown of new Set([western.decode(byte), String.fromCharCode(n)])) {
+      if (shown !== letter) lookalike.set(shown, letter);
+    }
+  }
+} catch {
+  /* no Windows-1250 decoder: text is left as it is */
+}
+
+const isLetter = (ch: string) => ch.toLowerCase() !== ch.toUpperCase();
+/** A unit or symbol with a superscript, which stays as written. */
+const WITH_SUPERSCRIPT = /^(?:mm|cm|dm|km|m|x|y|z|r)[¹²³]$/i;
+
+function mend(word: string): string {
+  let odd = 0; let plain = 0;
+  for (const ch of word) { if (lookalike.has(ch)) odd++; else plain++; }
+  if (!odd || !plain || WITH_SUPERSCRIPT.test(word)) return word;
+  let out = '';
+  for (const ch of word) out += lookalike.get(ch) ?? ch;
+  return out;
+}
+
+/** Text with its misread Central European letters put back. Only words
+ *  mixing such characters with ordinary letters change. */
+export function centralEuropean(text: string): string {
+  if (!lookalike.size) return text;
+  let out = ''; let word = '';
+  for (const ch of text) {
+    if (isLetter(ch) || lookalike.has(ch)) { word += ch; continue; }
+    out += mend(word) + ch;
+    word = '';
+  }
+  return out + mend(word);
+}
+
+/** Letters found only in Central European code pages. */
+export const CENTRAL_EUROPEAN_LETTERS = /[ąćęłńśźżčďěňřťůőűăşţĄĆĘŁŃŚŹŻČĎĚŇŘŤŮŐŰĂŞŢ]/;
